@@ -18,9 +18,10 @@ function calc(w,up,en,mode=S.mode,star=S.star,pot=S.pot){
  if(e.burn)parts.push(['Burn',hit*e.burn]);if(e.poison)parts.push(['Poison',hit*e.poison]);
  return{hit,gap,parts,dps:parts.reduce((a,p)=>a+p[1],0),steal:e.steal||0}}
 // Chance that one drop of this weapon carries this enchantment
-const enP=(w,en)=>{if(!en)return 1;const e=E[en],n=ENCH.filter(x=>x.t===e.t).length,hi=RAR.indexOf(w.r)>=2;return.1*[0,hi?.7:1,hi?.3:0,0][e.t]/n};
+const TIERS={Common:[1,0,0],Uncommon:[1,0,0],Rare:[.7,.3,0],Epic:[.7,.2,.1],Legendary:[.7,.2,.1]},tierP=(w,t)=>.1*TIERS[w.r][t-1];
+const enP=(w,en)=>en?tierP(w,E[en].t)/ENCH.filter(x=>x.t===E[en].t).length:1;
 // Highest enchantment tier each rarity can roll
-const cap=w=>[1,1,2,3,3][RAR.indexOf(w.r)],limit=(w,t)=>t>cap(w)?`${w.r} weapons go up to tier ${cap(w)} enchantments.`:t===3?'Unknown drop chance for tier 3.':'';
+const cap=w=>TIERS[w.r].filter(x=>x).length,limit=(w,t)=>t>cap(w)?`${w.r} weapons go up to tier ${cap(w)} enchantments.`:'';
 // Kills needed, following the streak rule: every kill without a drop takes 1 off the "1 in N".
 // Bosses keep one streak per item; other monsters share one streak that any drop resets.
 function kills(m,id,q,mult){const P=m.drop.map(d=>d[1]),i=m.drop.findIndex(d=>d[0]===id),N=Math.max(...P)+1;
@@ -28,7 +29,7 @@ function kills(m,id,q,mult){const P=m.drop.map(d=>d[1]),i=m.drop.findIndex(d=>d[
  if(q){let A=1/pr[N][1],B=1-pr[N][0]*q/pr[N][1];const as=[],bs=[];as[N]=A;bs[N]=B;
   for(let k=N-1;k>=0;k--){const[p,t]=pr[k],j=Math.min(N,k+mult);as[k]=1+(1-t)*as[j];bs[k]=t-p*q+(1-t)*bs[j]}pr.avg=as[0]/(1-bs[0])}
  let st=new Float64Array(N+1),got=0,n=0,r={first:pr[0][0]*q,avg:pr.avg};st[0]=1;if(!q)return r;
- while(got<.9&&n<400000){const nx=new Float64Array(N+1);n++;for(let k=0;k<=N;k++){const v=st[k];if(!v)continue;const[p,t]=pr[k];got+=v*p*q;nx[0]+=v*(t-p*q);nx[Math.min(N,k+mult)]+=v*(1-t)}st=nx;if(!r.half&&got>=.5)r.half=n;}
+ while(got<.9&&n<400000){const was=1-got,nx=new Float64Array(N+1);n++;for(let k=0;k<=N;k++){const v=st[k];if(!v)continue;const[p,t]=pr[k];got+=v*p*q;nx[0]+=v*(t-p*q);nx[Math.min(N,k+mult)]+=v*(1-t)}st=nx;if(n>8*N&&got<.9){n=Math.ceil(n+Math.log(.1/(1-got))/Math.log((1-got)/was));got=.9}}
  r.most=got>=.9?n:0;return r}
 const memo={};const K=(m,id,q,x)=>memo[[m.id,id,q,x]]??=kills(m,id,q,x);
 
@@ -58,9 +59,10 @@ function draw(){save();const w=W[S.w],mx=UPMAX[w.r],up=Math.min(S.up,mx);
  chips('mode',[[0,'None'],[1,'First'],[2,'First two'],[3,'All three']],S.mode);chips('pot',[[0,'None'],[10,'+10%'],[20,'+20%'],[30,'+30%']],S.pot);chips('x2',[[0,'Normal drops'],[1,'Drop x2 active']],S.x2);chips('rk',[['en','Enchantments'],['w','Weapons']],S.rk);
  chips('tab',[[0,'How to get it'],[1,'Breakdown'],[2,'Compare']],S.tab);for(const i of[0,1,2])$('#t'+i).hidden=S.tab!==i;
  if(S.tab===0)odds(w);else if(S.tab===2)rank();else{const pm=Math.max(...r.parts.map(p=>p[1]));$('#parts').innerHTML='<div>'+r.parts.map(p=>`<div class="bar"><span>${esc(p[0])}${p[2]?`<small>${fmt(p[2],1)} each use</small>`:''}</span><i><b style="width:${p[1]/pm*100}%"></b></i><span class="v">${fmt(p[1],1)}</span></div>`).join('')+'</div>'+(S.mode?'<p class="mut" style="margin-top:10px">Skills are used whenever they’re ready and beat plain swings. A skill at 0 isn’t worth pausing your swings for.</p>':'')}}
-function odds(w){const e=E[S.en],q=enP(w,S.en),mult=S.x2?2:1,hi=cap(w)>1;let o='';
- const rows=[['The weapon, any version',1],['With any enchantment',.1],['With any tier 2',hi?.03:0,hi?'':'Max tier 1']];
- if(e)rows.push([`${e.n} ${w.n}`,q,e.t>cap(w)?`Max tier ${cap(w)}`:'Unknown',1]);
+function odds(w){const e=E[S.en],q=enP(w,S.en),mult=S.x2?2:1;let o='';
+ const rows=[['The weapon, any version',1],['With any enchantment',.1],['With any tier 2',tierP(w,2),'Max tier 1']];
+ if(cap(w)>2)rows.push(['With any tier 3',tierP(w,3)]);
+ if(e)rows.push([`${e.n} ${w.n}`,q,`Max tier ${cap(w)}`,1]);
  const src={};for(const id of w.from||[]){const m=MOBS.find(m=>m.id===id),n=m.drop.find(d=>d[0]===w.id)[1];
   const h=rows.map(([t,p,no,on],i)=>{const k=p&&K(m,w.id,p,mult);return`<tr${on?' class="on"':''}><th scope="row">${esc(t)}</th>${p?`<td>1 in ${i?fmt(1/p)+' drops':fmt(n)+' kills'}</td><td><b>${fmt(k.avg)}</b></td><td>${k.most?fmt(k.most):'400,000+'}</td>`:`<td colspan="3">${no}</td>`}</tr>`}).join('');
   (src[h]??=[]).push(m.n+(m.boss?` (${m.boss.toLowerCase()})`:''))}
@@ -70,7 +72,7 @@ function odds(w){const e=E[S.en],q=enP(w,S.en),mult=S.x2?2:1,hi=cap(w)>1;let o='
  if(w.from)o+='<p class="mut">Kill counts include the streak: each kill without a drop improves the next one’s odds.</p>';
  $('#x2').hidden=!w.from;$('#odds').innerHTML=`<div style="display:grid;gap:14px">${o}</div>`}
 function rank(){const w=W[S.w],sup=Math.min(S.up,UPMAX[w.r]);let L;
- if(S.rk==='en'){L=[['',null],...ENCH.map(e=>[e.id,e])].map(([id,e])=>{const q=enP(w,id);return{k:id,n:e?e.n:'No enchantment',s:e?`Tier ${e.t}`:'Plain',v:calc(w,sup,id).dps,o:id?(q?`1 in ${fmt(1/q)}`:e.t>cap(w)?`Max tier ${cap(w)}`:'Unknown'):'',on:id===S.en}});$('#rkn').textContent=`Every enchantment on ${w.n} +${sup}. The last column is the chance per dropped weapon.`}
+ if(S.rk==='en'){L=[['',null],...ENCH.map(e=>[e.id,e])].map(([id,e])=>{const q=enP(w,id);return{k:id,n:e?e.n:'No enchantment',s:e?`Tier ${e.t}`:'Plain',v:calc(w,sup,id).dps,o:id?(q?`1 in ${fmt(1/q)}`:`Max tier ${cap(w)}`):'',on:id===S.en}});$('#rkn').textContent=`Every enchantment on ${w.n} +${sup}. The last column is the chance per dropped weapon.`}
  else{L=WEAPONS.map(x=>({k:x.id,n:x.n,s:`${x.r}, LV ${x.lv}${x.f===2?', Floor 2':''}`,v:calc(x,S.up,S.en).dps,o:`+${Math.min(S.up,UPMAX[x.r])}`,on:x.id===S.w}));$('#rkn').textContent=`Every weapon with ${S.en?E[S.en].n:'no enchantment'} at +${S.up}, or its own maximum if lower.`}
  L.sort((a,b)=>b.v-a.v);const mx=L[0].v;
  $('#rank').innerHTML=L.map(r=>`<button class="bar rank" data-r="${r.k}" aria-pressed="${r.on}"><span>${esc(r.n)}<small>${r.s}</small></span><i><b style="width:${r.v/mx*100}%"></b></i><span class="v">${fmt(r.v,1)}</span><span class="o">${r.o}</span></button>`).join('')}
