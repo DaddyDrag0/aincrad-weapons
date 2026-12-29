@@ -2,15 +2,17 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),fmt=(n,d=0)=>n.toLocaleString('en-US',{maximumFractionDigits:d});
 const W=Object.fromEntries(WEAPONS.map(w=>[w.id,w])),E=Object.fromEntries(ENCH.map(e=>[e.id,e]));
 const RAR=['Common','Uncommon','Rare','Epic','Legendary'],UPMAX={Common:3,Uncommon:5,Rare:7,Epic:9,Legendary:11};
-// Seconds before the next swing can start
-const SWING={'Straight Sword':.66,Greatsword:.95,Rapier:.36};
+// Seconds per swing: estimated, and timed from video (time / hits)
+const SWING={'Straight Sword':.66,Greatsword:.95,Rapier:.36},TIMED={'Straight Sword':5.09/7,Greatsword:6.05/6,Rapier:1.29/3};
+// Attack speed shortens the swing itself; the small pause between swings that the video shows stays the same
+const gapOf=(c,speed,tested)=>SWING[c]/(1+speed)+(tested?TIMED[c]-SWING[c]:0);
 let S={w:'',up:0,en:'',mode:0,star:0,pot:0,x2:0,rk:'en',cls:'',sort:'lv',tab:0};
 let tier=1,galY=0;
 try{const o=JSON.parse(localStorage.getItem('aincrad-weapons')||'{}');for(const k in S)if(typeof o[k]===typeof S[k])S[k]=o[k];if(S.en&&!E[S.en])S.en=''}catch{}
 const pct=p=>{const x=p*100;return(x>=10?x.toFixed(0):x>=1?x.toFixed(1):x>=.01?x.toFixed(2):x>0?x.toFixed(4):'0')+'%'};
 // Damage: +5% of base per upgrade, then the enchantment.
-function calc(w,up,en,mode=S.mode,star=S.star,pot=S.pot){
- const e=E[en]?.e||{},b=Math.floor(w.atk*(1+.05*Math.min(up,UPMAX[w.r]))*100+.5)/100,hit=Math.floor(b*(1+(e.damage||0))*100+.5)/100*(1+pot/100),gap=SWING[w.c]/(1+(e.speed||0));
+function calc(w,up,en,mode=S.mode,star=S.star,pot=S.pot,tested=true){
+ const e=E[en]?.e||{},b=Math.floor(w.atk*(1+.05*Math.min(up,UPMAX[w.r]))*100+.5)/100,hit=Math.floor(b*(1+(e.damage||0))*100+.5)/100*(1+pot/100),gap=gapOf(w.c,e.speed||0,tested);
  const sk=SKILLS.filter(s=>s.c===w.c&&s.m<=mode).map(s=>({...s,d:hit*s.x*(1+star/6)*(1+(e.skill||0)),at:0,uses:0}));
  let t=0,sw=0;const T=600;
  while(t<T){const s=sk.filter(s=>s.at<=t+1e-9&&s.d/s.dur>hit/gap).sort((a,b)=>b.d/b.dur-a.d/a.dur)[0];if(s){s.uses++;s.at=t+s.cd;t+=s.dur}else{sw++;t+=gap}}
@@ -45,10 +47,10 @@ function gallery(){const by={lv:(a,b)=>a.lv-b.lv,atk:(a,b)=>b.atk-a.atk,r:(a,b)=
  $('#cards').innerHTML=[[1,'Floor 1'],[2,'Floor 2']].map(([f,t])=>`<h2>${t}</h2><div class="grid">${L.filter(w=>w.f===f).map(card).join('')}</div>`).join('');
  chips('cls',[['','All'],['Straight Sword','Swords'],['Greatsword','Greatswords'],['Rapier','Rapiers']],S.cls);$('#sort').value=S.sort}
 function draw(){save();const w=W[S.w],mx=UPMAX[w.r],up=Math.min(S.up,mx);
- const r=calc(w,up,S.en),base=calc(w,0,'',S.mode,S.star,0),e=E[S.en];
- $('#nm').textContent=full();$('#meta').textContent=`${w.r} ${w.c.toLowerCase()}, LV ${w.lv}${w.f===2?', Floor 2':''}`;$('#dps').innerHTML=`${fmt(r.dps,1)}<small>DPS</small>`;
+ const r=calc(w,up,S.en),est=calc(w,up,S.en,S.mode,S.star,S.pot,false),base=calc(w,0,'',S.mode,S.star,0),e=E[S.en];
+ $('#nm').textContent=full();$('#meta').textContent=`${w.r} ${w.c.toLowerCase()}, LV ${w.lv}${w.f===2?', Floor 2':''}`;$('#dps').textContent=fmt(r.dps,1);$('#est').textContent=fmt(est.dps,1);
  const g=Math.round((r.dps/base.dps-1)*100);
- $('#facts').innerHTML=`<span><b>${fmt(r.hit,1)}</b> per hit</span><span><b>${fmt(1/r.gap,2)}</b> swings a second</span>${g?`<span><b>+${fmt(g)}%</b> over the plain weapon</span>`:''}${r.steal?`<span><b>${fmt(r.dps*r.steal,1)}</b> HP healed a second</span>`:''}`;
+ $('#facts').innerHTML=`<span><b>${fmt(r.hit,1)}</b> per hit</span><span><b>${fmt(1/r.gap,2)}</b> swings a second (estimated ${fmt(1/est.gap,2)})</span>${g?`<span><b>+${fmt(g)}%</b> over the plain weapon</span>`:''}${r.steal?`<span><b>${fmt(r.dps*r.steal,1)}</b> HP healed a second</span>`:''}`;
  if($('#big').dataset.w!==w.id){$('#big').src=pic(w);$('#big').dataset.w=w.id}$('#big').style.filter=`drop-shadow(0 0 ${e?20:14}px ${e?e.c:'#ffffff90'})`;
  $('#up').max=mx;$('#up').value=up;$('#upv').textContent=`+${up} of +${mx}`;$('#star').value=S.star;$('#starv').textContent=`${S.star} of 6`;$('#skset').hidden=!S.mode;
  chips('tier',[[1,'Tier 1'],[2,'Tier 2'],[3,'Tier 3']],tier);
@@ -72,8 +74,8 @@ function odds(w){const e=E[S.en],q=enP(w,S.en),mult=S.x2?2:1;let o='';
  if(w.from)o+='<p class="mut">Kill counts include the streak: each kill without a drop improves the next one’s odds.</p>';
  $('#x2').hidden=!w.from;$('#odds').innerHTML=`<div style="display:grid;gap:14px">${o}</div>`}
 function rank(){const w=W[S.w],sup=Math.min(S.up,UPMAX[w.r]);let L;
- if(S.rk==='en'){L=[['',null],...ENCH.map(e=>[e.id,e])].map(([id,e])=>{const q=enP(w,id);return{k:id,n:e?e.n:'No enchantment',s:e?`Tier ${e.t}`:'Plain',v:calc(w,sup,id).dps,o:id?(q?`1 in ${fmt(1/q)}`:`Max tier ${cap(w)}`):'',on:id===S.en}});$('#rkn').textContent=`Every enchantment on ${w.n} +${sup}. The last column is the chance per dropped weapon.`}
- else{L=WEAPONS.map(x=>({k:x.id,n:x.n,s:`${x.r}, LV ${x.lv}${x.f===2?', Floor 2':''}`,v:calc(x,S.up,S.en).dps,o:`+${Math.min(S.up,UPMAX[x.r])}`,on:x.id===S.w}));$('#rkn').textContent=`Every weapon with ${S.en?E[S.en].n:'no enchantment'} at +${S.up}, or its own maximum if lower.`}
+ if(S.rk==='en'){L=[['',null],...ENCH.map(e=>[e.id,e])].map(([id,e])=>{const q=enP(w,id);return{k:id,n:e?e.n:'No enchantment',s:e?`Tier ${e.t}`:'Plain',v:calc(w,sup,id).dps,o:id?(q?`1 in ${fmt(1/q)}`:`Max tier ${cap(w)}`):'',on:id===S.en}});$('#rkn').textContent=`Every enchantment on ${w.n} +${sup}. Uses tested DPS. The last column is the chance per dropped weapon.`}
+ else{L=WEAPONS.map(x=>({k:x.id,n:x.n,s:`${x.r}, LV ${x.lv}${x.f===2?', Floor 2':''}`,v:calc(x,S.up,S.en).dps,o:`+${Math.min(S.up,UPMAX[x.r])}`,on:x.id===S.w}));$('#rkn').textContent=`Every weapon with ${S.en?E[S.en].n:'no enchantment'} at +${S.up}, or its own maximum if lower. Uses tested DPS.`}
  L.sort((a,b)=>b.v-a.v);const mx=L[0].v;
  $('#rank').innerHTML=L.map(r=>`<button class="bar rank" data-r="${r.k}" aria-pressed="${r.on}"><span>${esc(r.n)}<small>${r.s}</small></span><i><b style="width:${r.v/mx*100}%"></b></i><span class="v">${fmt(r.v,1)}</span><span class="o">${r.o}</span></button>`).join('')}
 const on=(id,f)=>$('#'+id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;f(b.dataset);
