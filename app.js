@@ -90,4 +90,10 @@ on('en',d=>{S.en=d.e;draw()});on('mode',d=>{S.mode=+d.k;draw()});on('pot',d=>{S.
 on('rank',d=>{if(S.rk==='en'){S.en=d.r;tier=S.en?E[S.en].t:tier;draw()}else location.hash=d.r});
 $('#up').oninput=e=>{S.up=+e.target.value;draw()};$('#star').oninput=e=>{S.star=+e.target.value;draw()};
 addEventListener('hashchange',route);route();
+// Load the newest version of the site when there is one, at most once per version
+const mine=document.currentScript.src.split('v=')[1];let last=0;
+async function refresh(){if(Date.now()-last<6e4)return;last=Date.now();
+ try{const v=(await(await fetch(location.pathname,{cache:'reload'})).text()).match(/app\.js\?v=(\w+)/)?.[1];
+  if(v&&v!==mine&&sessionStorage.getItem('v')!==v){sessionStorage.setItem('v',v);location.reload()}}catch{}}
+refresh();addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 }
